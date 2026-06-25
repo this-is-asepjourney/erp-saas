@@ -1,0 +1,403 @@
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../node_modules/@prisma/client-tenant"
+}
+
+// ==========================================
+// 1. SYSTEM & USERS
+// ==========================================
+
+model User {
+  id         String   @id @default(uuid()) @db.VarChar(36)
+  name       String   @db.VarChar(100)
+  email      String   @unique @db.VarChar(100)
+  password   String   @db.VarChar(255)
+  role_id    String?  @db.VarChar(36)
+  is_active  Boolean  @default(true)
+  created_at DateTime @default(now())
+
+  role Role? @relation(fields: [role_id], references: [id])
+
+  @@map("users")
+}
+
+model Role {
+  id          String @id @default(uuid()) @db.VarChar(36)
+  name        String @db.VarChar(50)
+  permissions Json
+
+  users User[]
+
+  @@map("roles")
+}
+
+// ==========================================
+// 2. FINANCE
+// ==========================================
+
+model Account {
+  id        String   @id @default(uuid()) @db.VarChar(36)
+  code      String   @unique @db.VarChar(20)
+  name      String   @db.VarChar(100)
+  type      String?  // 'asset','liability','equity','revenue','expense'
+  parent_id String?  @db.VarChar(36)
+  is_active Boolean  @default(true)
+
+  journal_lines JournalLine[]
+
+  @@map("accounts")
+}
+
+model JournalEntry {
+  id          String   @id @default(uuid()) @db.VarChar(36)
+  number      String?  @unique @db.VarChar(30)
+  date        DateTime @db.Date
+  description String?  @db.Text
+  status      String?  @default("draft") // 'draft','posted'
+  created_by  String?  @db.VarChar(36)
+  created_at  DateTime @default(now())
+
+  lines JournalLine[]
+
+  @@map("journal_entries")
+}
+
+model JournalLine {
+  id          String   @id @default(uuid()) @db.VarChar(36)
+  entry_id    String   @db.VarChar(36)
+  account_id  String   @db.VarChar(36)
+  debit       Decimal? @default(0) @db.Decimal(15, 2)
+  credit      Decimal? @default(0) @db.Decimal(15, 2)
+  description String?  @db.VarChar(255)
+
+  entry   JournalEntry @relation(fields: [entry_id], references: [id])
+  account Account      @relation(fields: [account_id], references: [id])
+
+  @@map("journal_lines")
+}
+
+// ==========================================
+// 3. SALES
+// ==========================================
+
+model Customer {
+  id           String   @id @default(uuid()) @db.VarChar(36)
+  code         String?  @unique @db.VarChar(20)
+  name         String   @db.VarChar(100)
+  email        String?  @db.VarChar(100)
+  phone        String?  @db.VarChar(20)
+  address      String?  @db.Text
+  credit_limit Decimal? @default(0) @db.Decimal(15, 2)
+  is_active    Boolean  @default(true)
+  created_at   DateTime @default(now())
+
+  sales_orders SalesOrder[]
+  invoices     Invoice[]
+
+  @@map("customers")
+}
+
+model SalesOrder {
+  id          String   @id @default(uuid()) @db.VarChar(36)
+  number      String   @unique @db.VarChar(30)
+  customer_id String   @db.VarChar(36)
+  date        DateTime @db.Date
+  due_date    DateTime? @db.Date
+  status      String   @default("draft") // 'draft','confirmed','shipped','done','cancelled'
+  subtotal    Decimal? @default(0) @db.Decimal(15, 2)
+  tax         Decimal? @default(0) @db.Decimal(15, 2)
+  total       Decimal? @default(0) @db.Decimal(15, 2)
+  notes       String?  @db.Text
+  created_by  String?  @db.VarChar(36)
+  created_at  DateTime @default(now())
+
+  customer Customer         @relation(fields: [customer_id], references: [id])
+  items    SalesOrderItem[]
+  invoices Invoice[]
+
+  @@map("sales_orders")
+}
+
+model SalesOrderItem {
+  id          String  @id @default(uuid()) @db.VarChar(36)
+  order_id    String  @db.VarChar(36)
+  product_id  String  @db.VarChar(36)
+  qty         Decimal @default(1) @db.Decimal(10, 2)
+  unit_price  Decimal @default(0) @db.Decimal(15, 2)
+  discount    Decimal? @default(0) @db.Decimal(5, 2)
+  tax_rate    Decimal? @default(0) @db.Decimal(5, 2)
+  subtotal    Decimal? @default(0) @db.Decimal(15, 2)
+
+  order   SalesOrder @relation(fields: [order_id], references: [id], onDelete: Cascade)
+  product Product    @relation(fields: [product_id], references: [id])
+
+  @@map("sales_order_lines")
+}
+
+model Invoice {
+  id          String   @id @default(uuid()) @db.VarChar(36)
+  number      String   @unique @db.VarChar(30)
+  order_id    String?  @db.VarChar(36)
+  customer_id String   @db.VarChar(36)
+  date        DateTime @db.Date
+  due_date    DateTime? @db.Date
+  status      String   @default("draft") // 'draft','sent','partial','paid','overdue'
+  total       Decimal? @default(0) @db.Decimal(15, 2)
+  paid        Decimal? @default(0) @db.Decimal(15, 2)
+  balance     Decimal? @default(0) @db.Decimal(15, 2)
+
+  order    SalesOrder? @relation(fields: [order_id], references: [id])
+  customer Customer    @relation(fields: [customer_id], references: [id])
+
+  @@map("invoices")
+}
+
+// ==========================================
+// 4. PURCHASING
+// ==========================================
+
+model Supplier {
+  id            String   @id @default(uuid()) @db.VarChar(36)
+  code          String?  @unique @db.VarChar(20)
+  name          String   @db.VarChar(100)
+  email         String?  @db.VarChar(100)
+  phone         String?  @db.VarChar(20)
+  address       String?  @db.Text
+  payment_terms Int?     @default(30)
+  is_active     Boolean  @default(true)
+  created_at    DateTime @default(now())
+
+  purchase_orders PurchaseOrder[]
+
+  @@map("suppliers")
+}
+
+model PurchaseOrder {
+  id            String   @id @default(uuid()) @db.VarChar(36)
+  number        String   @unique @db.VarChar(30)
+  supplier_id   String   @db.VarChar(36)
+  date          DateTime @db.Date
+  expected_date DateTime? @db.Date
+  status        String   @default("draft") // 'draft','confirmed','partial','received','cancelled'
+  total         Decimal? @default(0) @db.Decimal(15, 2)
+  created_by    String?  @db.VarChar(36)
+  created_at    DateTime @default(now())
+
+  supplier Supplier            @relation(fields: [supplier_id], references: [id])
+  items    PurchaseOrderItem[]
+
+  @@map("purchase_orders")
+}
+
+model PurchaseOrderItem {
+  id           String  @id @default(uuid()) @db.VarChar(36)
+  po_id        String  @db.VarChar(36)
+  product_id   String  @db.VarChar(36)
+  qty_ordered  Decimal @default(1) @db.Decimal(10, 2)
+  qty_received Decimal? @default(0) @db.Decimal(10, 2)
+  unit_cost    Decimal @default(0) @db.Decimal(15, 2)
+
+  order   PurchaseOrder @relation(fields: [po_id], references: [id], onDelete: Cascade)
+  product Product       @relation(fields: [product_id], references: [id])
+
+  @@map("purchase_order_lines")
+}
+
+// ==========================================
+// 5. INVENTORY
+// ==========================================
+
+model Warehouse {
+  id        String   @id @default(uuid()) @db.VarChar(36)
+  code      String?  @db.VarChar(20)
+  name      String   @db.VarChar(100)
+  address   String?  @db.Text
+  is_active Boolean  @default(true)
+
+  stock_levels StockLevel[]
+  stock_moves  StockMove[]
+
+  @@map("warehouses")
+}
+
+model ProductCategory {
+  id        String   @id @default(uuid()) @db.VarChar(36)
+  name      String   @db.VarChar(100)
+  parent_id String?  @db.VarChar(36)
+
+  products Product[]
+
+  @@map("product_categories")
+}
+
+model Product {
+  id          String   @id @default(uuid()) @db.VarChar(36)
+  code        String?  @unique @db.VarChar(50)
+  name        String   @db.VarChar(150)
+  category_id String?  @db.VarChar(36)
+  unit        String?  @db.VarChar(20)
+  cost_price  Decimal? @db.Decimal(15, 2)
+  sale_price  Decimal? @db.Decimal(15, 2)
+  min_stock   Decimal? @default(0) @db.Decimal(10, 2)
+  is_active   Boolean  @default(true)
+  created_at  DateTime @default(now())
+
+  category ProductCategory? @relation(fields: [category_id], references: [id])
+
+  sales_order_items    SalesOrderItem[]
+  purchase_order_items PurchaseOrderItem[]
+  stock_levels         StockLevel[]
+  stock_moves          StockMove[]
+
+  @@map("products")
+}
+
+model StockLevel {
+  id           String   @id @default(uuid()) @db.VarChar(36)
+  product_id   String   @db.VarChar(36)
+  warehouse_id String   @db.VarChar(36)
+  qty_on_hand  Decimal? @default(0) @db.Decimal(10, 2)
+  qty_reserved Decimal? @default(0) @db.Decimal(10, 2)
+
+  product   Product   @relation(fields: [product_id], references: [id])
+  warehouse Warehouse @relation(fields: [warehouse_id], references: [id])
+
+  @@unique([product_id, warehouse_id])
+  @@map("stock_levels")
+}
+
+model StockMove {
+  id           String   @id @default(uuid()) @db.VarChar(36)
+  product_id   String   @db.VarChar(36)
+  warehouse_id String   @db.VarChar(36)
+  type         String   // 'in','out','transfer','adjustment'
+  qty          Decimal  @db.Decimal(10, 2)
+  reference    String?  @db.VarChar(50) // SO-001, PO-001
+  date         DateTime @db.Date
+  notes        String?  @db.Text
+
+  product   Product   @relation(fields: [product_id], references: [id])
+  warehouse Warehouse @relation(fields: [warehouse_id], references: [id])
+
+  @@map("stock_moves")
+}
+
+// ==========================================
+// 6. HRD
+// ==========================================
+
+model Department {
+  id         String   @id @default(uuid()) @db.VarChar(36)
+  name       String   @db.VarChar(100)
+  manager_id String?  @db.VarChar(36)
+
+  employees Employee[]
+
+  @@map("departments")
+}
+
+model Employee {
+  id            String   @id @default(uuid()) @db.VarChar(36)
+  emp_number    String?  @unique @db.VarChar(20)
+  name          String   @db.VarChar(100)
+  email         String?  @db.VarChar(100)
+  phone         String?  @db.VarChar(20)
+  department_id String?  @db.VarChar(36)
+  position      String?  @db.VarChar(100)
+  join_date     DateTime? @db.Date
+  status        String?  @default("active") // 'active','resigned','terminated'
+  basic_salary  Decimal? @default(0) @db.Decimal(15, 2)
+  created_at    DateTime @default(now())
+
+  department Department? @relation(fields: [department_id], references: [id])
+
+  attendances Attendance[]
+  payrolls    Payroll[]
+
+  @@map("employees")
+}
+
+model Attendance {
+  id          String   @id @default(uuid()) @db.VarChar(36)
+  employee_id String   @db.VarChar(36)
+  date        DateTime @db.Date
+  check_in    DateTime? @db.Time
+  check_out   DateTime? @db.Time
+  status      String   @default("present") // 'present', 'absent', 'late', 'half_day', 'leave'
+  created_at  DateTime @default(now())
+
+  employee Employee @relation(fields: [employee_id], references: [id])
+
+  @@map("attendances")
+}
+
+model Payroll {
+  id            String   @id @default(uuid()) @db.VarChar(36)
+  employee_id   String   @db.VarChar(36)
+  period        String   @db.VarChar(7) // e.g. '2024-06'
+  basic_salary  Decimal  @default(0) @db.Decimal(15, 2)
+  allowances    Decimal? @default(0) @db.Decimal(15, 2)
+  deductions    Decimal? @default(0) @db.Decimal(15, 2)
+  net_salary    Decimal  @default(0) @db.Decimal(15, 2)
+  status        String   @default("draft") // 'draft', 'approved', 'paid'
+
+  employee Employee @relation(fields: [employee_id], references: [id])
+
+  @@map("payrolls")
+}
+
+// ==========================================
+// 7. ASSETS
+// ==========================================
+
+model Asset {
+  id              String   @id @default(uuid()) @db.VarChar(36)
+  code            String?  @unique @db.VarChar(30)
+  name            String   @db.VarChar(100)
+  category        String?  @db.VarChar(50)
+  purchase_date   DateTime? @db.Date
+  purchase_cost   Decimal? @default(0) @db.Decimal(15, 2)
+  useful_life_yrs Int?
+  depreciation    String?  // 'straight_line','declining_balance'
+  current_value   Decimal? @default(0) @db.Decimal(15, 2)
+  location        String?  @db.VarChar(100)
+  status          String   @default("active") // 'active','disposed','maintenance'
+  created_at      DateTime @default(now())
+
+  depreciations AssetDepreciation[]
+
+  @@map("assets")
+}
+
+model AssetDepreciation {
+  id          String   @id @default(uuid()) @db.VarChar(36)
+  asset_id    String   @db.VarChar(36)
+  date        DateTime @db.Date
+  amount      Decimal  @default(0) @db.Decimal(15, 2)
+  notes       String?  @db.Text
+
+  asset Asset @relation(fields: [asset_id], references: [id])
+
+  @@map("asset_depreciations")
+}
+
+// ==========================================
+// 8. AUDIT LOGS
+// ==========================================
+
+model AuditLog {
+  id          String   @id @default(uuid()) @db.VarChar(36)
+  action      String   @db.VarChar(50) // e.g., 'CREATE', 'UPDATE', 'DELETE'
+  entity      String   @db.VarChar(50) // e.g., 'SalesOrder', 'Employee'
+  entity_id   String   @db.VarChar(36)
+  user_id     String?  @db.VarChar(36) // the user who performed the action
+  details     Json?    // changes made
+  created_at  DateTime @default(now())
+
+  @@map("audit_logs")
+}
